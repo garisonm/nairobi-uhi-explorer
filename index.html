@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nairobi Urban Heat Island (LST) Explorer</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100vw;
+            background: #e2e8f0;
+        }
+
+        .sidebar {
+            position: absolute;
+            top: 16px;
+            right: 16px;
+            z-index: 1000;
+            width: 350px;
+            max-height: calc(100vh - 32px);
+            overflow-y: auto;
+            background: rgba(15, 23, 42, 0.93);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 14px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+        }
+
+        .badge {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #fb923c;
+            background: rgba(251, 146, 60, 0.16);
+            padding: 4px 8px;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+
+        h1 {
+            margin: 0 0 6px;
+            font-size: 19px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        .subtitle {
+            margin: 0 0 14px;
+            font-size: 12.5px;
+            color: #94a3b8;
+            line-height: 1.45;
+        }
+
+        .inspector {
+            padding: 14px;
+            border-radius: 10px;
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .inspector-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #fb923c;
+            margin-bottom: 8px;
+        }
+
+        .metric-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+            margin-bottom: 6px;
+            color: #cbd5e1;
+        }
+
+        .chart-box {
+            margin-top: 14px;
+            padding: 12px;
+            border-radius: 10px;
+            background: rgba(30, 41, 59, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .chart-title {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+
+        .legend {
+            background: rgba(15, 23, 42, 0.92);
+            backdrop-filter: blur(10px);
+            color: #f8fafc;
+            padding: 12px 14px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            font-size: 12px;
+            line-height: 20px;
+        }
+
+        .legend i {
+            width: 14px;
+            height: 14px;
+            float: left;
+            margin-right: 8px;
+            margin-top: 3px;
+            border-radius: 3px;
+        }
+
+        .const-tooltip {
+            background: rgba(15, 23, 42, 0.92);
+            color: #f8fafc;
+            border: 1px solid rgba(251, 146, 60, 0.45);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-weight: 600;
+            font-size: 12px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="sidebar">
+        <span class="badge">Landsat 8/9 • 30m Thermal Band 10</span>
+        <h1>Nairobi Urban Heat Explorer</h1>
+        <p class="subtitle">Mean Land Surface Temperature (°C) vs. vegetation cover across Nairobi's 17 constituencies
+            (Q1 2026).</p>
+
+        <div class="inspector">
+            <div class="inspector-title" id="areaTitle">Hover over a constituency</div>
+            <div class="metric-row"><span>Surface Temp (LST)</span><b id="lstVal" style="color:#fb923c;">—</b></div>
+            <div class="metric-row"><span>Vegetation Index (NDVI)</span><b id="ndviVal" style="color:#34d399;">—</b>
+            </div>
+            <div class="metric-row" style="margin-bottom:0;"><span>City Heat Anomaly</span><b id="anomVal">—</b></div>
+        </div>
+
+        <div class="chart-box">
+            <div class="chart-title">Cooling Effect: NDVI vs. Temp (°C)</div>
+            <canvas id="scatterChart" height="190"></canvas>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        const leafletBase = ['https:/', 'unpkg.com', 'leaflet@1.9.4', 'dist'].join('/');
+        const chartUrl = ['https:/', 'cdn.jsdelivr.net', 'npm', 'chart.js@4.4.1', 'dist', 'chart.umd.min.js'].join('/');
+
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = leafletBase + '/leaflet.css';
+        document.head.appendChild(css);
+
+        const s1 = document.createElement('script');
+        s1.src = leafletBase + '/leaflet.js';
+        s1.onload = () => {
+            const s2 = document.createElement('script');
+            s2.src = chartUrl;
+            s2.onload = initApp;
+            document.body.appendChild(s2);
+        };
+        document.body.appendChild(s1);
+
+        function initApp() {
+            const map = L.map('map', { zoomControl: false }).setView([-1.2864, 36.8250], 11);
+            L.control.zoom({ position: 'topleft' }).addTo(map);
+
+            const osmHost = ['tile', 'openstreetmap', 'org'].join('.');
+            const esriHost = ['server', 'arcgisonline', 'com'].join('.');
+
+            const streetMap = L.tileLayer('https://' + osmHost + '/{z}/{x}/{y}.png', {
+                maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            const satellite = L.tileLayer('https://' + esriHost + '/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri'
+            });
+
+            L.control.layers({ 'Street Map': streetMap, 'Satellite View': satellite }, null, { position: 'topleft' }).addTo(map);
+
+            const thermalPalette = ['#3b82f6', '#38bdf8', '#fde047', '#fb923c', '#ef4444', '#991b1b'];
+            let minTemp = 26, maxTemp = 36, cityMeanTemp = 30;
+            let geojsonLayer, scatterChart;
+
+            function getColor(t) {
+                if (maxTemp === minTemp) return thermalPalette[2];
+                const ratio = (t - minTemp) / (maxTemp - minTemp);
+                const idx = Math.min(thermalPalette.length - 1, Math.max(0, Math.floor(ratio * thermalPalette.length)));
+                return thermalPalette[idx];
+            }
+
+            function updateInspector(p) {
+                const lst = Number(p.lst_c);
+                const ndvi = Number(p.ndvi);
+                const diff = lst - cityMeanTemp;
+                document.getElementById('areaTitle').textContent = p.area_name;
+                document.getElementById('lstVal').textContent = lst.toFixed(1) + ' °C';
+                document.getElementById('ndviVal').textContent = ndvi.toFixed(3);
+                document.getElementById('anomVal').textContent = (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' °C vs avg';
+                document.getElementById('anomVal').style.color = diff > 0 ? '#f87171' : '#38bdf8';
+            }
+
+            fetch('nairobi_uhi.geojson')
+                .then(res => res.json())
+                .then(data => {
+                    const temps = data.features.map(f => Number(f.properties.lst_c));
+                    minTemp = Math.min(...temps);
+                    maxTemp = Math.max(...temps);
+                    cityMeanTemp = temps.reduce((a, b) => a + b, 0) / temps.length;
+
+                    const hottest = [...data.features].sort((a, b) => b.properties.lst_c - a.properties.lst_c)[0].properties;
+                    updateInspector(hottest);
+
+                    geojsonLayer = L.geoJSON(data, {
+                        style: f => ({
+                            fillColor: getColor(Number(f.properties.lst_c)),
+                            weight: 1.8, opacity: 1, color: '#ffffff', fillOpacity: 0.66
+                        }),
+                        onEachFeature: (feature, layer) => {
+                            const p = feature.properties;
+                            layer.bindTooltip(`${p.area_name}: ${Number(p.lst_c).toFixed(1)}°C`, {
+                                permanent: false, sticky: true, className: 'const-tooltip'
+                            });
+                            layer.on({
+                                mouseover: e => {
+                                    e.target.setStyle({ weight: 3, color: '#0f172a', fillOpacity: 0.85 });
+                                    e.target.bringToFront();
+                                    updateInspector(p);
+                                },
+                                mouseout: e => geojsonLayer.resetStyle(e.target),
+                                click: e => map.fitBounds(e.target.getBounds())
+                            });
+                        }
+                    }).addTo(map);
+
+                    map.fitBounds(geojsonLayer.getBounds());
+
+                    // Build NDVI vs LST Scatter Plot
+                    const points = data.features.map(f => ({
+                        x: Number(f.properties.ndvi),
+                        y: Number(f.properties.lst_c),
+                        label: f.properties.area_name
+                    }));
+
+                    scatterChart = new Chart(document.getElementById('scatterChart'), {
+                        type: 'scatter',
+                        data: {
+                            datasets: [{
+                                label: 'Constituencies',
+                                data: points,
+                                backgroundColor: '#fb923c',
+                                pointRadius: 5,
+                                pointHoverRadius: 7
+                            }]
+                        },
+                        options: {
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        label: ctx => `${ctx.raw.label}: NDVI ${ctx.raw.x.toFixed(2)}, ${ctx.raw.y.toFixed(1)}°C`
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: { title: { display: true, text: 'Mean NDVI', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.06)' } },
+                                y: { title: { display: true, text: 'Temp (°C)', color: '#94a3b8' }, ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+                            }
+                        }
+                    });
+
+                    // Legend
+                    const legend = L.control({ position: 'bottomleft' });
+                    legend.onAdd = function () {
+                        const div = L.DomUtil.create('div', 'legend');
+                        const step = (maxTemp - minTemp) / thermalPalette.length;
+                        let html = '<strong>Surface Temp (°C)</strong><br>';
+                        for (let i = thermalPalette.length - 1; i >= 0; i--) {
+                            const low = (minTemp + i * step).toFixed(1);
+                            const high = (minTemp + (i + 1) * step).toFixed(1);
+                            html += `<i style="background:${thermalPalette[i]}"></i> ${low} – ${high}°C<br>`;
+                        }
+                        div.innerHTML = html;
+                        return div;
+                    };
+                    legend.addTo(map);
+                });
+        }
+    </script>
+</body>
+
+</html>
