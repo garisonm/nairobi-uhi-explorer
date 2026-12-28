@@ -1,4 +1,5 @@
 Nairobi Urban Heat Island (LST) & Vegetation Cooling Explorer
+![Nairobi Urban Heat Island Dashboard Preview](preview.png)
 
 An interactive thermal Remote Sensing and Web GIS dashboard quantifying Land Surface Temperature (LST) and its correlation with urban vegetation (NDVI) across Nairobi County's 17 constituencies using Landsat 8 & 9 (30m) satellite imagery.
 
